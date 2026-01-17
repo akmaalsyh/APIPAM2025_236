@@ -17,8 +17,13 @@ $json = file_get_contents('php://input');
 $data = json_decode($json, true);
 
 // Pastikan data tidak null sebelum diakses menggunakan isset
-$username = isset($data['username']) ? $data['username'] : '';
+// Bagian query di login.php
+// REVISI: Hapus LOWER() dan strtolower() agar login wajib sama persis
+$username = isset($data['username']) ? trim($data['username']) : '';
 $password = isset($data['password']) ? $data['password'] : '';
+
+// Query murni tanpa manipulasi huruf
+$sql = "SELECT * FROM users WHERE username = '$username'";
 
 if (empty($username) || empty($password)) {
     // Jika data kosong, kirim status 400 (Bad Request)

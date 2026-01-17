@@ -1,47 +1,59 @@
 <?php
 include_once "koneksi.php";
 
+// Set header agar Retrofit menerima format JSON
+header('Access-Control-Allow-Origin: *');
 header('Content-Type: application/json; charset=utf-8');
 
+// Ambil input JSON dari body request Android
 $json = file_get_contents('php://input');
 $data = json_decode($json, true);
 
-// REVISI: Paksa username input jadi lowercase untuk pengecekan
-$username = isset($data['username']) ? strtolower(trim($data['username'])) : '';
+// Tangkap data yang dikirim dari Android
+$nama     = isset($data['nama'])     ? trim($data['nama'])     : '';
+$username = isset($data['username']) ? trim($data['username']) : '';
 $password = isset($data['password']) ? $data['password'] : '';
+$role     = isset($data['role'])     ? $data['role']           : 'user';
 
-if (empty($username) || empty($password)) {
+// Validasi input wajib
+if (empty($nama) || empty($username) || empty($password)) {
     http_response_code(400);
-    echo json_encode(["status" => "failed", "message" => "Input tidak lengkap"]);
+    echo json_encode(["status" => "failed", "message" => "Nama, Username, dan Password wajib diisi"]);
     exit;
 }
 
-// Query mencari user berdasarkan username (lowercase)
-$sql = "SELECT * FROM users WHERE LOWER(username) = '$username'";
-$query = mysqli_query($conn, $sql);
-$user = mysqli_fetch_assoc($query);
+// --- REVISI: VALIDASI GANDA (CEK USERNAME DAN NAMA) ---
+$checkSql = "SELECT username, nama FROM users WHERE username = '$username' OR nama = '$nama' LIMIT 1";
+$checkQuery = mysqli_query($conn, $checkSql);
 
-if ($user) {
-    // Verifikasi password yang di-hash
-    if (password_verify($password, $user['password'])) {
-        http_response_code(200);
-        echo json_encode([
-            "status" => "success",
-            "message" => "Login Berhasil",
-            "data" => [
-                "id_user" => $user['id_user'], // Menggunakan nama kolom id_user
-                "nama" => $user['nama'],
-                "username" => $user['username'],
-                "role" => $user['role']
-            ]
-        ]);
+if (mysqli_num_rows($checkQuery) > 0) {
+    $row = mysqli_fetch_assoc($checkQuery);
+    
+    // Tentukan pesan spesifik agar user tidak bingung
+    if ($row['username'] == $username) {
+        $pesan = "Username '$username' sudah digunakan!";
     } else {
-        http_response_code(401);
-        echo json_encode(["status" => "failed", "message" => "Password salah"]);
+        $pesan = "Nama '$nama' sudah terdaftar!";
     }
+
+    http_response_code(409); // Conflict
+    echo json_encode(["status" => "failed", "message" => $pesan]);
 } else {
-    http_response_code(404);
-    echo json_encode(["status" => "failed", "message" => "Username tidak ditemukan"]);
+    // 2. Jika tersedia, lakukan INSERT
+    // Catatan: Jika login Anda menggunakan password_verify, gunakan hashed_password. 
+    // Jika login Anda masih plain text, ganti $hashed_password menjadi $password.
+    $hashed_password = password_hash($password, PASSWORD_DEFAULT); 
+    
+    $sql = "INSERT INTO users (nama, username, password, role) VALUES ('$nama', '$username', '$hashed_password', '$role')";
+    $query = mysqli_query($conn, $sql);
+
+    if ($query) {
+        http_response_code(201); // Created
+        echo json_encode(["status" => "success", "message" => "Akun berhasil terdaftar"]);
+    } else {
+        http_response_code(500);
+        echo json_encode(["status" => "failed", "message" => "Gagal mendaftar: " . mysqli_error($conn)]);
+    }
 }
 
 mysqli_close($conn);
